@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Option Chain OI Shift Indicator</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --btn: #2563eb;
+      --red: #ef4444;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 20px; margin: 0; }
+    .sub { color: var(--muted); font-size: 13px; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+    input[type="number"], input[type="file"] {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    input[type="number"] { width: 110px; }
+    button {
+      background: var(--btn);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.ghost {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .card-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .card-val { font-size: 20px; font-weight: 700; margin-top: 6px; }
+    .badge {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .ok { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    table { width: 100%; min-width: 680px; border-collapse: collapse; }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+      font-size: 13px;
+      text-align: right;
+      white-space: nowrap;
+    }
+    th { color: var(--muted); background: var(--panel-2); position: sticky; top: 0; }
+    th:nth-child(3), td:nth-child(3) { text-align: center; font-weight: 700; }
+    .bar-cell { min-width: 110px; }
+    .bar { height: 7px; border-radius: 999px; margin-top: 4px; }
+    .bar-call { background: rgba(239, 68, 68, 0.75); }
+    .bar-put { background: rgba(34, 197, 94, 0.75); margin-left: auto; }
+    .res-row { background: rgba(239, 68, 68, 0.14); }
+    .sup-row { background: rgba(34, 197, 94, 0.14); }
+    .spot-row { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .pos { color: #4ade80; }
+    .neg { color: #f87171; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Option Chain OI Shift Indicator</h1>
+        <div class="sub">Call Resistance (Highest OI) • Put Support (Highest OI) • ITM / OTM Weakening</div>
+      </div>
+      <div class="sub" id="metaInfo">PCR: -</div>
+    </header>
+
+    <div class="toolbar">
+      <button class="ghost" onclick="applyScenario('shift')">1. Call Weak → ITM</button>
+      <button class="ghost" onclick="applyScenario('strong')">2. Strong Levels</button>
+      <button class="ghost" onclick="applyScenario('put_itm')">3. Put Weak → ITM</button>
+      <label>Spot <input id="spotInput" type="number" step="0.05" value="24500" /></label>
+      <button onclick="updateSpot()">Spot अपडेट</button>
+      <label>Threshold % <input id="threshInput" type="number" min="50" max="99" value="80" style="width:74px;" /></label>
+      <input id="fileInput" type="file" accept=".json,.csv" onchange="loadFile(event)" />
+      <button class="ghost" onclick="downloadSampleCSV()">Sample CSV</button>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-title">Call Resistance (Highest OI)</div>
+        <div class="card-val" id="resVal">-</div>
+        <div id="resBadge"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Put Support (Highest OI)</div>
+        <div class="card-val" id="supVal">-</div>
+        <div id="supBadge"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Bias / PCR Summary</div>
+        <div class="card-val" id="biasVal">-</div>
+        <div class="sub" id="biasSub" style="margin-top:8px;">-</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Call OI Bar</th>
+            <th>Call OI</th>
+            <th>Strike</th>
+            <th>Put OI</th>
+            <th>Put OI Bar</th>
+            <th>Call Chg</th>
+            <th>Put Chg</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const SCENARIOS = {
+      shift: {
+        spot: 24500,
+        rows: [
+          { strike: 24400, callOI: 420000, callChg: 95000, putOI: 1950000, putChg: 240000 },
+          { strike: 24450, callOI: 980000, callChg: 310000, putOI: 1620000, putChg: 180000 },
+          { strike: 24500, callOI: 1850000, callChg: 520000, putOI: 2100000, putChg: 410000 },
+          { strike: 24550, callOI: 2480000, callChg: 610000, putOI: 890000, putChg: -90000 },
+          { strike: 24600, callOI: 2620000, callChg: 120000, putOI: 410000, putChg: -150000 }
+        ]
+      },
+      strong: {
+        spot: 24500,
+        rows: [
+          { strike: 24400, callOI: 310000, callChg: 20000, putOI: 1200000, putChg: 110000 },
+          { strike: 24450, callOI: 640000, callChg: 50000, putOI: 1350000, putChg: 140000 },
+          { strike: 24500, callOI: 1200000, callChg: 180000, putOI: 2950000, putChg: 650000 },
+          { strike: 24550, callOI: 1550000, callChg: 210000, putOI: 920000, putChg: -40000 },
+          { strike: 24600, callOI: 3100000, callChg: 740000, putOI: 380000, putChg: -120000 }
+        ]
+      },
+      put_itm: {
+        spot: 24500,
+        rows: [
+          { strike: 24400, callOI: 410000, callChg: 30000, putOI: 1100000, putChg: -180000 },
+          { strike: 24450, callOI: 780000, callChg: 90000, putOI: 2450000, putChg: 510000 },
+          { strike: 24500, callOI: 1650000, callChg: 320000, putOI: 2680000, putChg: 490000 },
+          { strike: 24550, callOI: 2300000, callChg: 480000, putOI: 2380000, putChg: 620000 },
+          { strike: 24600, callOI: 2700000, callChg: 540000, putOI: 750000, putChg: 80000 }
+        ]
+      }
+    };
+
+    let current = JSON.parse(JSON.stringify(SCENARIOS.shift));
+    const num = (v) => Number(String(v ?? 0).replace(/,/g, "").trim()) || 0;
+
+    function parseCSV(text) {
+      const lines = text.trim().split(/\r?\n/).filter(Boolean);
+      const headers = lines[0].split(",").map(h => h.trim());
+      let spot = 0;
+      const rows = lines.slice(1).map(line => {
+        const vals = line.split(",").map(v => v.trim());
+        const obj = {};
+        headers.forEach((h, i) => obj[h] = num(vals[i]));
+        if (obj.spot) spot = obj.spot;
+        return {
+          strike: obj.strike,
+          callOI: obj.callOI,
+          callChg: obj.callChg,
+          putOI: obj.putOI,
+          putChg: obj.putChg
+        };
+      });
+      return { spot, rows };
+    }
+
+    function render() {
+      const spot = current.spot || num(spotInput.value);
+      spotInput.value = spot;
+      const ratio = Math.min(0.99, Math.max(0.5, (num(threshInput.value) || 80) / 100));
+
+      const rows = [...current.rows].sort((a, b) => a.strike - b.strike);
+      if (!rows.length) return;
+
+      const maxCall = rows.reduce((a, b) => b.callOI > a.callOI ? b : a, rows[0]);
+      const maxPut  = rows.reduce((a, b) => b.putOI  > a.putOI  ? b : a, rows[0]);
+
+      const itmCalls = rows.filter(r => r.strike < maxCall.strike);
+      const secondCall = itmCalls.length ? itmCalls.reduce((a, b) => b.callOI > a.callOI ? b : a) : null;
+      const callWeakITM = secondCall && secondCall.callOI >= maxCall.callOI * ratio;
+
+      const higherPuts = rows.filter(r => r.strike > maxPut.strike);
+      const lowerPuts  = rows.filter(r => r.strike < maxPut.strike);
+      const secondPutHigh = higherPuts.length ? higherPuts.reduce((a, b) => b.putOI > a.putOI ? b : a) : null;
+      const secondPutLow  = lowerPuts.length  ? lowerPuts.reduce((a, b) => b.putOI > a.putOI ? b : a) : null;
+      const putWeakITM = secondPutHigh && secondPutHigh.putOI >= maxPut.putOI * ratio;
+      const putWeakOTM = secondPutLow  && secondPutLow.putOI  >= maxPut.putOI * ratio;
+
+      const totalCall = rows.reduce((s, r) => s + r.callOI, 0);
+      const totalPut  = rows.reduce((s, r) => s + r.putOI, 0);
+      const pcr = totalCall ? (totalPut / totalCall).toFixed(2) : "0.00";
+
+      resVal.textContent = `${maxCall.strike} (${maxCall.callOI.toLocaleString()})`;
+      resBadge.innerHTML = callWeakITM
+        ? `<span class="badge warn">Weak → ITM (${secondCall.strike})</span>`
+        : `<span class="badge ok">Strong Resistance</span>`;
+
+      supVal.textContent = `${maxPut.strike} (${maxPut.putOI.toLocaleString()})`;
+      supBadge.innerHTML = putWeakITM
+        ? `<span class="badge warn">Weak → ITM (${secondPutHigh.strike})</span>`
+        : putWeakOTM
+          ? `<span class="badge warn">Weak → OTM (${secondPutLow.strike})</span>`
+          : `<span class="badge ok">Strong Support</span>`;
+
+      metaInfo.textContent = `PCR: ${pcr} • Spot: ${spot}`;
+      biasVal.textContent = pcr >= 1.1 ? "Bullish Tilt" : pcr <= 0.85 ? "Bearish Tilt" : "Range / Neutral";
+      biasSub.textContent = `Total Call OI: ${totalCall.toLocaleString()} | Total Put OI: ${totalPut.toLocaleString()}`;
+
+      const maxBarC = Math.max(...rows.map(r => r.callOI), 1);
+      const maxBarP = Math.max(...rows.map(r => r.putOI), 1);
+
+      tbody.innerHTML = rows.map(r => {
+        const cls = [
+          r.strike === maxCall.strike ? "res-row" : "",
+          r.strike === maxPut.strike ? "sup-row" : "",
+          r.strike === spot ? "spot-row" : ""
+        ].filter(Boolean).join(" ");
+        const cW = Math.round((r.callOI / maxBarC) * 100);
+        const pW = Math.round((r.putOI / maxBarP) * 100);
+        return `
+          <tr class="${cls}">
+            <td class="bar-cell"><div class="bar bar-call" style="width:${cW}%"></div></td>
+            <td>${r.callOI.toLocaleString()}</td>
+            <td>${r.strike}${r.strike === spot ? " (Spot)" : ""}</td>
+            <td>${r.putOI.toLocaleString()}</td>
+            <td class="bar-cell"><div class="bar bar-put" style="width:${pW}%"></div></td>
+            <td class="${r.callChg >= 0 ? "pos" : "neg"}">${r.callChg.toLocaleString()}</td>
+            <td class="${r.putChg >= 0 ? "pos" : "neg"}">${r.putChg.toLocaleString()}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function applyScenario(key) {
+      current = JSON.parse(JSON.stringify(SCENARIOS[key]));
+      render();
+    }
+
+    function updateSpot() {
+      current.spot = num(spotInput.value);
+      render();
+    }
+
+    function loadFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = reader.result.trim();
+        current = file.name.toLowerCase().endsWith(".csv") ? parseCSV(raw) : JSON.parse(raw);
+        render();
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadSampleCSV() {
+      const csv = [
+        "spot,strike,callOI,callChg,putOI,putChg",
+        "24500,24400,420000,95000,1950000,240000",
+        "24500,24450,980000,310000,1620000,180000",
+        "24500,24500,1850000,520000,2100000,410000",
+        "24500,24550,2480000,610000,890000,-90000",
+        "24500,24600,2620000,120000,410000,-150000"
+      ].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "oi_sample.csv";
+      a.click();
+    }
+
+    threshInput.addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>
